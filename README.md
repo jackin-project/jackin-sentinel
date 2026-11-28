@@ -129,7 +129,7 @@ The capability is off in the manifest. Enable it for a launch with `docker = tru
 
 `mise run test` runs `prek run --all-files`: gitleaks, shellcheck, shfmt, hadolint, the J08 cases of `probe/tests/j08.sh`, and the J09 and J16 egress cases of `probe/tests/egress.sh`.
 
-`velnor` generates the CI workflows from `.velnor/config.toml`. Do not edit them by hand.
+`velnor-gen` generates `.github/workflows/ci.yml` from `.velnor/rust-ci.toml`. Do not edit it by hand. Run `velnor-gen generate` after a change to `.velnor/rust-ci.toml`, `mise.toml`, or `mise.lock`.
 
 ## License
 
