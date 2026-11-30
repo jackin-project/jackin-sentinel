@@ -4,7 +4,7 @@
 schema = 1
 
 [role]
-name = "sentinel"
+name = "sentinel-grok"
 dockerfile = "Dockerfile"
 policy = "policy.yaml"
 
@@ -27,3 +27,6 @@ instructions = "instructions/omp.md"
 
 [agents.claude]
 instructions = "instructions/claude.md"
+
+[agents.grok]
+instructions = "instructions/grok.md"
