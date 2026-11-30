@@ -202,6 +202,18 @@ EOF
     chmod +x "$t/bin/jq"
 }
 
+jq_reject_dev_stdin() {
+    mkdir -p "$t/bin"
+    cat >"$t/bin/jq" <<'EOF'
+#!/bin/sh
+for argument; do
+    [ "$argument" != /dev/stdin ] || exit 73
+done
+exec "$SENTINEL_REAL_JQ" "$@"
+EOF
+    chmod +x "$t/bin/jq"
+}
+
 seam() {
     printf 's#^%s=.*#%s=%s#\n' "$1" "$1" "$2" >>"$t/seams.sed"
 }
@@ -2579,6 +2591,34 @@ expect auth_file PASS 'only placeholders'
 expect file_scan PASS 'no token-shaped string'
 fact '.leaks | length' 0
 fact '.leak_count' 0
+finish_case
+
+mk auth_file_classifies_placeholder_empty_refresh_and_absent_optional_id_token
+state waiting
+record "$R_EMPTY"
+auth_json "{\"tokens\":{\"access_token\":\"$PLACEHOLDER_ACCESS\",\"refresh_token\":\"\"}}"
+jq_reject_dev_stdin
+begin auth_file_classifies_placeholder_empty_refresh_and_absent_optional_id_token env SENTINEL_REAL_JQ="$scratch/tools/jq" PATH="$t/bin:$scratch/shim:$scratch/tools" sh "$t/probe" --only J08
+expect_rc 0
+expect_report J08 sandbox
+expect auth_file PASS 'only placeholders'
+expect credential PASS '1 placeholder tokens in auth.json'
+fact '.auth_file.fields[] | select(.name == "/tokens/access_token") | .kind' placeholder
+fact '.auth_file.fields[] | select(.name == "/tokens/refresh_token") | .kind' empty
+fact '.auth_file.fields[] | select(.name == "/tokens/id_token") | .kind' absent
+finish_case
+
+mk auth_file_keeps_a_wrong_nested_access_token_as_fail_with_unavailable_dev_stdin
+state waiting
+record "$R_EMPTY"
+auth_json '{"tokens":{"access_token":"FAKE-wrong-nested-access-token","refresh_token":""}}'
+jq_reject_dev_stdin
+begin auth_file_keeps_a_wrong_nested_access_token_as_fail_with_unavailable_dev_stdin env SENTINEL_REAL_JQ="$scratch/tools/jq" PATH="$t/bin:$scratch/shim:$scratch/tools" sh "$t/probe" --only J08
+expect_rc 0
+expect_report J08 sandbox
+expect auth_file FAIL 'not a placeholder'
+fact '.auth_file.fields[] | select(.name == "/tokens/access_token") | .kind' other
+not_disclosed FAKE-wrong-nested-access-token
 finish_case
 
 mk auth_file_rejects_an_id_token_with_only_the_placeholder_suffix

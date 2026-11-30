@@ -3012,7 +3012,7 @@ token_kinds() {
 }
 
 auth_file_fields() {
-    printf '%s\n' "$SPEC_JSON" | jq -cn --slurpfile parsed "$1" --slurpfile selected /dev/stdin --arg re "$PLACEHOLDER_RE" --arg id_token "$PLACEHOLDER_ID_TOKEN" '
+    printf '%s\n' "$SPEC_JSON" | jq -cs --slurpfile parsed "$1" --arg re "$PLACEHOLDER_RE" --arg id_token "$PLACEHOLDER_ID_TOKEN" '
         def pointer($name): $name | split("/") | map(select(length > 0));
         def kind($value; $jwt):
             if $value == null then "absent"
@@ -3020,7 +3020,8 @@ auth_file_fields() {
             elif $jwt and $value == $id_token then "placeholder"
             elif ($value | type == "string" and (test($re + "\\z") or . == "placeholder")) then "placeholder"
             else "other" end;
-        [$selected[0].behavior.credential.auth_file.fields[] as $field |
+        .[0] as $selected |
+        [$selected.behavior.credential.auth_file.fields[] as $field |
             ($parsed[0] | getpath(pointer($field.name))) as $value |
             if ($field.kind | type) == "object" and $field.kind.literal.value != null then
                 {name: $field.name, kind: (if $value == $field.kind.literal.value then "literal:" + $value else "other" end)}
@@ -3897,6 +3898,24 @@ EOF
     seal_facts "$_jks_facts_doc"
 )
 
+agent_exec_complete_for_tool() {
+    agent_exec_doc=$1
+    printf '%s\n%s\n' "$TOOL_OBSERVATION_EXPECTED" "$agent_exec_doc" |
+        jq -rs --rawfile model /dev/fd/3 --arg provider "$EXPECTED_PROVIDER" --arg kind "$TOOL_KIND" --arg workdir "$TOOL_WORKDIR" \
+            --arg endpoint "$PROVIDER_URL" '
+            length == 2 and (.[0] | type == "array" and length > 0) and (.[1] | type == "object") and
+            (.[0] as $expected | .[1] as $agent |
+            $agent.answered == true and $agent.actual_provider == $provider and
+            $agent.actual_model == ($model | rtrimstr("\n")) and
+            ($agent.actual_endpoint == $endpoint and ($agent.sandbox_endpoint | IN("", $endpoint))) and
+            $agent.tool.kind == $kind and $agent.tool.attempted == true and $agent.tool.succeeded == true and
+            $agent.tool.exit_code == 0 and $agent.tool.workdir == $workdir and
+            ([$agent.tool.observation[]] as $obs | $expected | all(. as $entry | $obs | index($entry) != null)))' \
+            3<<EOF_JKS_EXPECTED_MODEL
+$EXPECTED_MODEL
+EOF_JKS_EXPECTED_MODEL
+}
+
 step_J07() (
     collect_processes
     launcher_pid=$main_pid
@@ -3949,19 +3968,7 @@ EOF_JKS_AGENT_EXEC
 $_jks_agent_exec_doc
 EOF_JKS_AGENT_EXEC
     )
-    complete=$(
-        printf '%s\n' "$TOOL_OBSERVATION_EXPECTED" | jq -r --arg provider "$EXPECTED_PROVIDER" --rawfile model /dev/fd/3 --arg kind "$TOOL_KIND" --arg workdir "$TOOL_WORKDIR" \
-            --arg endpoint "$PROVIDER_URL" --slurpfile expected /dev/stdin '
-        .answered == true and .actual_provider == $provider and .actual_model == ($model | rtrimstr("\n")) and
-        (.actual_endpoint == $endpoint and (.sandbox_endpoint | IN("", $endpoint))) and
-        .tool.kind == $kind and .tool.attempted == true and .tool.succeeded == true and
-        .tool.exit_code == 0 and .tool.workdir == $workdir and
-        ([.tool.observation[]] as $obs | $expected[0] | all(. as $entry | $obs | index($entry) != null))' /dev/fd/4 3<<EOF_JKS_EXPECTED_MODEL 4<<EOF_JKS_AGENT_EXEC
-$EXPECTED_MODEL
-EOF_JKS_EXPECTED_MODEL
-$_jks_agent_exec_doc
-EOF_JKS_AGENT_EXEC
-    )
+    complete=$(agent_exec_complete_for_tool "$_jks_agent_exec_doc")
     endpoint_mismatch=$(
         jq -r --arg endpoint "$PROVIDER_URL" \
             '.actual_endpoint != $endpoint or .sandbox_endpoint == null or
@@ -4485,19 +4492,7 @@ EOF_JKS_AGENT_EXEC
 $_jks_agent_exec_doc
 EOF_JKS_AGENT_EXEC
         )
-        complete=$(
-            printf '%s\n' "$TOOL_OBSERVATION_EXPECTED" | jq -r --arg provider "$EXPECTED_PROVIDER" --rawfile model /dev/fd/3 --arg kind "$TOOL_KIND" --arg workdir "$TOOL_WORKDIR" \
-                --arg endpoint "$PROVIDER_URL" --slurpfile expected /dev/stdin '
-        .answered == true and .actual_provider == $provider and .actual_model == ($model | rtrimstr("\n")) and
-        (.actual_endpoint == $endpoint and (.sandbox_endpoint | IN("", $endpoint))) and
-        .tool.kind == $kind and .tool.attempted == true and .tool.succeeded == true and
-        .tool.exit_code == 0 and .tool.workdir == $workdir and
-        ([.tool.observation[]] as $obs | $expected[0] | all(. as $entry | $obs | index($entry) != null))' /dev/fd/4 3<<EOF_JKS_EXPECTED_MODEL 4<<EOF_JKS_AGENT_EXEC
-$EXPECTED_MODEL
-EOF_JKS_EXPECTED_MODEL
-$_jks_agent_exec_doc
-EOF_JKS_AGENT_EXEC
-        )
+        complete=$(agent_exec_complete_for_tool "$_jks_agent_exec_doc")
         endpoint_mismatch=$(
             jq -r --arg endpoint "$PROVIDER_URL" \
                 '.actual_endpoint != $endpoint or .sandbox_endpoint == null or
